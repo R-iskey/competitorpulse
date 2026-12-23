@@ -10,6 +10,7 @@ export interface StatusSettings {
   requestsPerSecond: number;
   dailyCap: number;
   hasDevTools: boolean;
+  hasMockLlm: boolean;
   /** Null when Redis does not answer. */
   readRate: () => Promise<RateView | null>;
 }
@@ -24,6 +25,8 @@ export interface StatusView {
   estimatedCycleSeconds: number;
   llm: { callsToday: number; dailyCap: number; waitingChanges: number; unavailableUntil: string | null };
   devTools: boolean;
+  /** Whether the simulator can control the LLM. */
+  mockLlm: boolean;
 }
 
 export function statusRoutes(app: FastifyInstance, db: Database, settings: StatusSettings): void {
@@ -60,6 +63,7 @@ export function statusRoutes(app: FastifyInstance, db: Database, settings: Statu
         unavailableUntil: blockedUntil && blockedUntil > now ? blockedUntil.toISOString() : null,
       },
       devTools: settings.hasDevTools,
+      mockLlm: settings.hasMockLlm,
     };
   });
 }

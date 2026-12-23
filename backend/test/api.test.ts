@@ -134,7 +134,11 @@ describe("API", () => {
     });
     expect(items[1]).toMatchObject({ changed: false, note: "first_snapshot", summaryStatus: "not_needed" });
     expect(new Date(items[0]?.fetchedAt ?? "").toISOString()).toBe(items[0]?.fetchedAt);
-    expect((await list("?q=TIME"))[0]).toMatchObject({ id: "timeline", changedInLast24h: true });
+    expect((await list("?q=TIME"))[0]).toMatchObject({
+      id: "timeline",
+      changedInLast24h: true,
+      lastChange: { kind: "updated", fields: [{ field: "price", old: "$39/mo", new: "$29/mo" }] },
+    });
   });
 
   test("explains every missing summary", async () => {
@@ -199,7 +203,11 @@ describe("API", () => {
     await poll("again", listed({ ...acme, price: "$1/mo" }));
     await remove("again");
     expect((await add("again")).statusCode).toBe(201);
-    expect((await list("?q=again"))[0]).toMatchObject({ presence: "unknown", changedInLast24h: false });
+    expect((await list("?q=again"))[0]).toMatchObject({
+      presence: "unknown",
+      changedInLast24h: false,
+      lastChange: null,
+    });
     await poll("again", listed({ ...acme, price: "$99/mo" }));
     const { items } = await snapshots("again");
     expect(items.map((item) => item.note ?? item.summaryStatus)).toEqual([

@@ -1,41 +1,72 @@
-import { listModels, type ModelStats } from "./api";
+import { listModels, type ModelStats, type Status } from "./api";
 import { useRefreshing } from "./useRefreshing";
 
 /** Fewer ratings than this can easily be chance. */
 const ENOUGH_RATINGS = 100;
 
-const ROWS: [string, (stats: ModelStats) => string][] = [
-  ["Calls", ({ calls }) => String(calls)],
-  ["Calls without an answer", ({ calls, failedCalls }) => share(failedCalls, calls)],
-  ["Usable summaries", ({ changes, validTexts }) => share(validTexts, changes)],
-  ["Median time", ({ medianDurationMs }) => (medianDurationMs === null ? "-" : `${(medianDurationMs / 1000).toFixed(1)} s`)],
-  ["Tokens per change", (stats) => perChange(stats, stats.inputTokens + stats.outputTokens)],
-  ["Cost per 1,000 changes", ({ costUsd, changes }) => (costUsd === null || changes === 0 ? "-" : `$${((costUsd / changes) * 1000).toFixed(3)}`)],
-  ["Rated useful", ({ good, bad }) => share(good, good + bad)],
+interface Measure {
+  name: string;
+  explanation: string;
+  value: (stats: ModelStats) => string;
+}
+
+const MEASURES: Measure[] = [
+  {
+    name: "Rated useful",
+    explanation: "Your thumbs up, out of all ratings",
+    value: ({ good, bad }) => share(good, good + bad),
+  },
+  {
+    name: "Usable summaries",
+    explanation: "Right form, right competitor, and the new price is mentioned",
+    value: ({ changes, validTexts }) => share(validTexts, changes),
+  },
+  {
+    name: "Median time",
+    explanation: "Half of the calls were faster",
+    value: ({ medianDurationMs }) => (medianDurationMs === null ? "-" : `${(medianDurationMs / 1000).toFixed(1)} sec`),
+  },
+  {
+    name: "Cost of 1,000 changes",
+    explanation: "From the tokens used so far",
+    value: ({ costUsd, changes }) =>
+      costUsd === null || changes === 0 ? "-" : `$${((costUsd / changes) * 1000).toFixed(3)}`,
+  },
+  {
+    name: "No answer",
+    explanation: "Outages, timeouts and server errors",
+    value: ({ calls, failedCalls }) => share(failedCalls, calls),
+  },
+  { name: "Calls", explanation: "One call can describe several changes", value: ({ calls }) => calls.toLocaleString() },
 ];
 
-export function ModelComparison() {
+export function ModelComparison({ status }: { status: Status | null }) {
   const { data, error } = useRefreshing(listModels);
-  const isEnough = data?.every(({ good, bad }) => good + bad >= ENOUGH_RATINGS) ?? false;
   return (
-    <main>
-      <a className="button" href="#/">
-        ← Back to competitors
-      </a>
-      <h2>Compare models</h2>
-      <p className="muted">
-        Every call goes to one of the configured models at random. Timelines do not show which one wrote a summary, so
-        that the name cannot influence a rating.
-      </p>
-      {error && <p role="alert">{error}</p>}
-      {data?.length === 0 && <p className="muted">No LLM calls yet.</p>}
+    <>
+      <div className="page-head">
+        <h1>Which AI writes better summaries?</h1>
+        <p className="lead">
+          Each call goes to one of the models at random. You rate the summaries without seeing who wrote them, so the
+          name cannot influence you.
+        </p>
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {data?.length === 0 && (
+        <p className="empty">No summaries were written yet. Numbers appear after the first change.</p>
+      )}
       {data && data.length > 0 && (
         <>
+          <p className="verdict">{describeVerdict(data)}</p>
           <div className="table">
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Measure</th>
+                  <td />
                   {data.map(({ model }) => (
                     <th key={model} scope="col">
                       {model}
@@ -44,9 +75,12 @@ export function ModelComparison() {
                 </tr>
               </thead>
               <tbody>
-                {ROWS.map(([name, value]) => (
+                {MEASURES.map(({ name, explanation, value }) => (
                   <tr key={name}>
-                    <th scope="row">{name}</th>
+                    <th scope="row">
+                      {name}
+                      <span className="muted">{explanation}</span>
+                    </th>
                     {data.map((stats) => (
                       <td key={stats.model}>{value(stats)}</td>
                     ))}
@@ -55,21 +89,28 @@ export function ModelComparison() {
               </tbody>
             </table>
           </div>
-          {!isEnough && (
-            <p className="muted">
-              There are fewer than {ENOUGH_RATINGS} ratings per model, so differences in ratings can be chance.
-            </p>
-          )}
         </>
       )}
-    </main>
+      {status && (
+        <p className="muted">
+          AI calls today: {status.llm.callsToday.toLocaleString()} of {status.llm.dailyCap.toLocaleString()}.{" "}
+          {status.llm.waitingChanges > 0 && `Changes waiting for a summary: ${status.llm.waitingChanges.toLocaleString()}.`}
+        </p>
+      )}
+    </>
   );
+}
+
+/** Does not name a winner before the ratings can support one. */
+function describeVerdict(models: ModelStats[]): string {
+  if (models.length === 1) return "Only one model has been used so far, so there is nothing to compare.";
+  const ratings = models.map(({ good, bad }) => good + bad);
+  if (Math.min(...ratings) < ENOUGH_RATINGS) {
+    return `Too early to choose. Each model needs about ${ENOUGH_RATINGS} ratings, and the one with the fewest has ${Math.min(...ratings)}.`;
+  }
+  return "There are enough ratings to compare. Small differences can still be chance.";
 }
 
 function share(part: number, total: number): string {
   return total === 0 ? "-" : `${Math.round((part / total) * 100)}% (${part} of ${total})`;
-}
-
-function perChange({ changes }: ModelStats, value: number): string {
-  return changes === 0 || value === 0 ? "-" : String(Math.round(value / changes));
 }

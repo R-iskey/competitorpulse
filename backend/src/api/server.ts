@@ -18,7 +18,7 @@ export interface ServerOptions {
   db: Database;
   announce: AnnouncePolls;
   dailyCap: number;
-  status: Omit<StatusSettings, "dailyCap" | "hasDevTools">;
+  status: Omit<StatusSettings, "dailyCap" | "hasDevTools" | "hasMockLlm">;
   /** The configured models, to show their cost. */
   models?: ModelPrice[];
   /** The simulator exists only when this is given. */
@@ -60,7 +60,12 @@ export async function createServer(options: ServerOptions): Promise<FastifyInsta
   snapshotRoutes(app, db, dailyCap);
   checkRoutes(app, db, announce);
   modelRoutes(app, db, models);
-  statusRoutes(app, db, { ...status, dailyCap, hasDevTools: dev !== undefined });
+  statusRoutes(app, db, {
+    ...status,
+    dailyCap,
+    hasDevTools: dev !== undefined,
+    hasMockLlm: Boolean(dev?.mockLlmUrl),
+  });
   if (dev) devRoutes(app, db, dev, dailyCap);
   if (staticFolder && existsSync(staticFolder)) {
     await app.register(fastifyStatic, { root: staticFolder });

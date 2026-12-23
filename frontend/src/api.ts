@@ -7,7 +7,10 @@ export interface Competitor {
   lastListingAt: string | null;
   lastChangedAt: string | null;
   changedInLast24h: boolean;
+  lastChange: { kind: ChangeKind; fields: Pick<FieldChange, "field" | "old" | "new">[] } | null;
 }
+
+export type ChangeKind = "updated" | "delisted" | "relisted";
 
 export interface FieldChange {
   field: "price" | "title" | "tagline" | "description";
@@ -27,7 +30,8 @@ export interface Snapshot {
   description: string | null;
   missingFields: string[];
   changed: boolean;
-  kind: "updated" | "delisted" | "relisted" | null;
+  kind: ChangeKind | null;
+  note: string | null;
   changes: FieldChange[];
   summary: string | null;
   feedback: Feedback | null;
@@ -59,6 +63,7 @@ export interface Status {
   estimatedCycleSeconds: number;
   llm: { callsToday: number; dailyCap: number; waitingChanges: number; unavailableUntil: string | null };
   devTools: boolean;
+  mockLlm: boolean;
 }
 
 export interface SnapshotPage {

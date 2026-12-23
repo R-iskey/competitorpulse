@@ -45,8 +45,13 @@ export function competitorRoutes(app: FastifyInstance, db: Database, announce: A
     if (!query.success) throw new ApiError(400, "invalid_query", "The limit must be a positive whole number.");
     const { q, limit } = query.data;
     const rows = db
-      .select()
+      .select({ competitor: competitors, lastChange: { kind: changes.kind, fields: changes.fields } })
       .from(competitors)
+      // Both times are written together, so this finds the last change without sorting.
+      .leftJoin(
+        changes,
+        and(eq(changes.competitorId, competitors.id), eq(changes.detectedAt, competitors.lastChangedAt)),
+      )
       .where(
         and(
           isNull(competitors.removedAt),
@@ -56,7 +61,9 @@ export function competitorRoutes(app: FastifyInstance, db: Database, announce: A
       .orderBy(sql`${competitors.lastChangedAt} desc nulls last`, asc(competitors.externalId))
       .$dynamic();
     const now = new Date();
-    return (await (limit ? rows.limit(limit) : rows)).map((row) => presentCompetitor(row, now));
+    return (await (limit ? rows.limit(limit) : rows)).map((row) =>
+      presentCompetitor(row.competitor, now, row.lastChange),
+    );
   });
 
   app.post("/api/competitors", async (request, reply) => {

@@ -1,16 +1,25 @@
 import { useState, type SyntheticEvent } from "react";
-import { addCompetitor, checkNow, listCompetitors, removeCompetitor, type Competitor } from "./api";
-import { formatTime, timelineHash } from "./format";
+import { addCompetitor, checkNow, listCompetitors, removeCompetitor, type Competitor, type Status } from "./api";
+import { describeTextChanges, formatAge, formatDuration, formatTime } from "./format";
+import { PriceChange } from "./PriceChange";
+import { competitorHash } from "./routes";
 import { useRefreshing } from "./useRefreshing";
 
 const ROWS_PER_STEP = 200;
 /** The limit of the API for one request. */
 const MAX_CHECKS = 50;
 
-export function CompetitorList() {
+const FILTERS = [
+  { key: "all", label: "All", matches: () => true },
+  { key: "changed", label: "Changed in 24 h", matches: (competitor: Competitor) => competitor.changedInLast24h },
+  { key: "attention", label: "Needs attention", matches: (competitor: Competitor) => problemOf(competitor) !== null },
+] as const;
+
+export function CompetitorList({ status }: { status: Status | null }) {
   const { data, error, refresh } = useRefreshing(listCompetitors);
   const [newId, setNewId] = useState("");
   const [search, setSearch] = useState("");
+  const [filterKey, setFilterKey] = useState<(typeof FILTERS)[number]["key"]>("all");
   const [visibleRows, setVisibleRows] = useState(ROWS_PER_STEP);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
@@ -36,93 +45,106 @@ export function CompetitorList() {
       void run(() => removeCompetitor(id));
     }
   };
-
   const toggle = (id: string) => {
     const next = new Set(selected);
     if (!next.delete(id)) next.add(id);
     setSelected(next);
   };
-  // A selected competitor can be removed in another tab.
-  const toCheck = (data ?? []).filter(({ id }) => selected.has(id)).map(({ id }) => id);
-  const checkSelected = () => {
-    void run(async () => {
-      await checkNow(toCheck);
-      setSelected(new Set());
-    });
-  };
 
-  const matching = (data ?? []).filter(({ id }) => id.toLowerCase().includes(search.trim().toLowerCase()));
+  const all = data ?? [];
+  // A selected competitor can be removed in another tab.
+  const toCheck = all.filter(({ id }) => selected.has(id)).map(({ id }) => id);
+  const filter = FILTERS.find(({ key }) => key === filterKey) ?? FILTERS[0];
+  const needle = search.trim().toLowerCase();
+  const matching = all.filter((competitor) => filter.matches(competitor) && competitor.id.toLowerCase().includes(needle));
 
   return (
-    <main>
-      <form className="row" onSubmit={add}>
-        <input
-          aria-label="Competitor id"
-          placeholder="competitor id, e.g. acme-crm"
-          value={newId}
-          onChange={(event) => {
-            setNewId(event.target.value);
-          }}
-        />
-        <button type="submit" disabled={newId.trim() === ""}>
-          Track
-        </button>
-      </form>
-      {(actionError ?? error) && <p role="alert">{actionError ?? error}</p>}
+    <>
+      <div className="page-head">
+        <h1>What competitors changed</h1>
+        {status && status.tracked > 0 && <p className="lead">{describeCoverage(status)}</p>}
+      </div>
 
-      {data && data.length > 0 && (
-        <input
-          type="search"
-          aria-label="Search competitors"
-          placeholder="Search"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-          }}
-        />
-      )}
-      {data && data.length > 0 && (
-        <p>
-          <button
-            type="button"
-            disabled={toCheck.length === 0 || toCheck.length > MAX_CHECKS}
-            onClick={checkSelected}
-          >
-            Check now ({toCheck.length})
+      <form className="add" onSubmit={add}>
+        <label htmlFor="new-id">Track a competitor</label>
+        <div className="add-row">
+          <input
+            id="new-id"
+            placeholder="Its id at the source, for example acme-crm"
+            value={newId}
+            onChange={(event) => {
+              setNewId(event.target.value);
+            }}
+          />
+          <button type="submit" className="primary" disabled={newId.trim() === ""}>
+            Track
           </button>
-          {toCheck.length > MAX_CHECKS && <span className="muted"> Select at most {MAX_CHECKS}.</span>}
+        </div>
+      </form>
+      {(actionError ?? error) && (
+        <p className="error" role="alert">
+          {actionError ?? error}
         </p>
       )}
+
       {!data && !error && <p className="muted">Loading...</p>}
-      {data?.length === 0 && <p className="muted">No competitors yet. Add the first one above.</p>}
-      {data && data.length > 0 && matching.length === 0 && <p className="muted">Nothing found.</p>}
+      {data?.length === 0 && (
+        <div className="empty">
+          <h2>Nothing is tracked yet</h2>
+          <p>
+            Add a competitor above. We check its listing regularly and explain every change that matters: price, name,
+            tagline and description.
+          </p>
+        </div>
+      )}
+
+      {all.length > 0 && (
+        <div className="toolbar">
+          <div className="segments" role="group" aria-label="Filter">
+            {FILTERS.map(({ key, label, matches }) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={key === filterKey}
+                onClick={() => {
+                  setFilterKey(key);
+                }}
+              >
+                {label} <span className="count">{all.filter(matches).length}</span>
+              </button>
+            ))}
+          </div>
+          <input
+            type="search"
+            aria-label="Search competitors"
+            placeholder="Search"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+            }}
+          />
+        </div>
+      )}
+
+      {all.length > 0 && matching.length === 0 && (
+        <p className="empty">
+          {needle ? "No competitor matches your search." : filterKey === "changed" ? "No changes in the last 24 hours." : "Everything is fine here."}
+        </p>
+      )}
 
       <ul className="competitors">
         {matching.slice(0, visibleRows).map((competitor) => (
-          <li key={competitor.id}>
-            <input
-              type="checkbox"
-              aria-label={`Select ${competitor.id}`}
-              checked={selected.has(competitor.id)}
-              onChange={() => {
-                toggle(competitor.id);
-              }}
-            />
-            <div className="competitor">
-              <a href={timelineHash(competitor.id)}>{competitor.id}</a>
-              {competitor.changedInLast24h && <strong className="badge">Changed in 24h</strong>}
-              <div className="muted">{describeState(competitor)}</div>
-            </div>
-            <button
-              type="button"
-              aria-label={`Remove ${competitor.id}`}
-              onClick={() => {
-                remove(competitor.id);
-              }}
-            >
-              Remove
-            </button>
-          </li>
+          <CompetitorRow
+            key={competitor.id}
+            competitor={competitor}
+            isSelected={selected.has(competitor.id)}
+            onToggle={() => {
+              toggle(competitor.id);
+            }}
+            onRemove={() => {
+              remove(competitor.id);
+            }}
+          />
         ))}
       </ul>
       {matching.length > visibleRows && (
@@ -135,24 +157,107 @@ export function CompetitorList() {
           Show more ({matching.length - visibleRows} left)
         </button>
       )}
-    </main>
+
+      {toCheck.length > 0 && (
+        <div className="selection" role="region" aria-label="Selected competitors">
+          <span>
+            {toCheck.length} selected{toCheck.length > MAX_CHECKS && `, at most ${MAX_CHECKS} can be checked at once`}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setSelected(new Set());
+            }}
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={toCheck.length > MAX_CHECKS}
+            onClick={() => {
+              void run(async () => {
+                await checkNow(toCheck);
+                setSelected(new Set());
+              });
+            }}
+          >
+            Check now
+          </button>
+        </div>
+      )}
+    </>
   );
 }
 
-function describeState(competitor: Competitor): string {
-  if (!competitor.lastCheckedAt) {
-    return competitor.checkStatus === "checking" ? "First check is running" : "Waiting for the first check";
+interface CompetitorRowProps {
+  competitor: Competitor;
+  isSelected: boolean;
+  onToggle: () => void;
+  onRemove: () => void;
+}
+
+function CompetitorRow({ competitor, isSelected, onToggle, onRemove }: CompetitorRowProps) {
+  const { id, lastCheckedAt } = competitor;
+  const problem = problemOf(competitor);
+  return (
+    <li className={competitor.changedInLast24h ? "is-new" : undefined}>
+      <input type="checkbox" aria-label={`Select ${id}`} checked={isSelected} onChange={onToggle} />
+      <div className="competitor">
+        <a href={competitorHash(id)}>{id}</a>
+        <LastChange competitor={competitor} />
+        {problem && <div className="problem">{problem}</div>}
+      </div>
+      <div className="row-side">
+        <span className="muted" title={lastCheckedAt ? formatTime(lastCheckedAt) : undefined}>
+          {competitor.checkStatus === "checking"
+            ? "Checking now"
+            : lastCheckedAt
+              ? `Checked ${formatAge(lastCheckedAt)}`
+              : "First check is coming"}
+        </span>
+        <button type="button" className="quiet" aria-label={`Remove ${id}`} onClick={onRemove}>
+          Remove
+        </button>
+      </div>
+    </li>
+  );
+}
+
+function LastChange({ competitor }: { competitor: Competitor }) {
+  const { lastChange, lastChangedAt, changedInLast24h } = competitor;
+  if (!lastChange || !lastChangedAt) {
+    return competitor.lastListingAt ? <div className="muted">No changes so far</div> : null;
   }
-  const parts = [`Checked ${formatTime(competitor.lastCheckedAt)}`];
-  if (competitor.lastOutcome === "failed") {
-    const lastListing = competitor.lastListingAt;
-    parts.push(`the check failed${lastListing ? `, last listing ${formatTime(lastListing)}` : ""}`);
-  } else if (competitor.lastOutcome === "incomplete") {
-    parts.push("incomplete listing");
+  const price = lastChange.fields.find(({ field }) => field === "price");
+  const text = describeTextChanges(lastChange);
+  return (
+    <div className="last-change">
+      {changedInLast24h && <span className="badge">Changed in 24 h</span>}
+      {lastChange.kind === "delisted" && <span>Left the source</span>}
+      {lastChange.kind === "relisted" && <span>Is listed again</span>}
+      {price && <PriceChange from={price.old} to={price.new} />}
+      {text && <span>{text}</span>}
+      <span className="muted" title={formatTime(lastChangedAt)}>
+        {formatAge(lastChangedAt)}
+      </span>
+    </div>
+  );
+}
+
+function problemOf({ presence, lastOutcome, lastCheckedAt, lastListingAt }: Competitor): string | null {
+  if (!lastCheckedAt) return null;
+  if (presence === "unknown" && lastOutcome === "not_found") {
+    return "The source does not know this id yet. Check the spelling, or keep it if the competitor may appear later.";
   }
-  if (competitor.presence === "not_listed") parts.push("no longer listed");
-  if (competitor.presence === "unknown") parts.push("not found at the source yet");
-  if (competitor.checkStatus === "checking") parts.push("checking now");
-  if (competitor.checkStatus === "queued") parts.push("next check is due");
-  return parts.join(" - ");
+  if (presence === "not_listed") return "Not listed at the moment. We keep checking.";
+  if (lastOutcome === "failed") {
+    return `The last check failed. ${lastListingAt ? `Last listing: ${formatAge(lastListingAt)}.` : "We try again."}`;
+  }
+  return null;
+}
+
+function describeCoverage({ tracked, oldestCheckAt, estimatedCycleSeconds }: Status): string {
+  const every = `${tracked === 1 ? "1 competitor" : `${tracked.toLocaleString()} competitors`}, checked about every ${formatDuration(estimatedCycleSeconds)}.`;
+  return oldestCheckAt ? `${every} The longest anyone has waited is ${formatAge(oldestCheckAt).replace(" ago", "")}.` : every;
 }

@@ -25,6 +25,8 @@ export interface CompetitorView {
   lastListingAt: string | null;
   lastChangedAt: string | null;
   changedInLast24h: boolean;
+  /** What changed last, so that the list can say it without opening the timeline. */
+  lastChange: { kind: ChangeKind; fields: Pick<FieldChange, "field" | "old" | "new">[] } | null;
 }
 
 export type SummaryStatusView =
@@ -82,7 +84,11 @@ const NOTE_REASONS: Record<PollNote, string> = {
 
 type Poll = typeof polls.$inferSelect;
 
-export function presentCompetitor(row: typeof competitors.$inferSelect, now: Date): CompetitorView {
+export function presentCompetitor(
+  row: typeof competitors.$inferSelect,
+  now: Date,
+  lastChange: Pick<typeof changes.$inferSelect, "kind" | "fields"> | null = null,
+): CompetitorView {
   const isChecking = row.attemptExpiresAt !== null && row.attemptExpiresAt > now;
   const isDue = row.nextPollAt <= now;
   return {
@@ -94,6 +100,12 @@ export function presentCompetitor(row: typeof competitors.$inferSelect, now: Dat
     lastListingAt: row.lastListingAt?.toISOString() ?? null,
     lastChangedAt: row.lastChangedAt?.toISOString() ?? null,
     changedInLast24h: row.lastChangedAt !== null && now.getTime() - row.lastChangedAt.getTime() < DAY_MS,
+    lastChange: lastChange && {
+      kind: lastChange.kind,
+      fields: lastChange.fields
+        .filter((change) => change.reported)
+        .map((change) => ({ field: change.field, old: change.old, new: change.new })),
+    },
   };
 }
 
