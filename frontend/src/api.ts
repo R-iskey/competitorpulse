@@ -77,12 +77,15 @@ export async function listCompetitors(): Promise<Competitor[]> {
   return (await request("/api/competitors")).json() as Promise<Competitor[]>;
 }
 
-export async function addCompetitor(id: string): Promise<void> {
-  await request("/api/competitors", {
+/** Returns the id as it is stored, and whether it is new. */
+export async function addCompetitor(id: string): Promise<{ id: string; isNew: boolean }> {
+  const response = await request("/api/competitors", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ id }),
   });
+  const added = (await response.json()) as Competitor;
+  return { id: added.id, isNew: response.status === 201 };
 }
 
 export async function removeCompetitor(id: string): Promise<void> {

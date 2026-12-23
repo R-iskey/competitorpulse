@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { storableText } from "../text.js";
 import { missingFields } from "./compare.js";
 import { LISTING_FIELDS, type Listing, type ListingField } from "./fields.js";
 
-export type PollErrorCode = "timeout" | "connection" | "http_status" | "invalid_body" | "no_usable_fields";
+export type PollErrorCode = "timeout" | "connection" | "http_status" | "invalid_body" | "no_usable_fields" | "not_saved";
 
 export type SourceResult =
   | { kind: "listing"; listing: Listing; missing: ListingField[]; httpStatus: number }
@@ -62,8 +63,7 @@ function parseListing(body: string): Listing | null {
   try {
     const result = ListingBody.safeParse(JSON.parse(body));
     if (!result.success) return null;
-    // PostgreSQL cannot store the NUL character.
-    const strip = (value: string | null) => value?.replaceAll("\u0000", "") ?? null;
+    const strip = (value: string | null) => (value === null ? null : storableText(value));
     const { title, tagline, price, description } = result.data;
     return {
       title: strip(title),

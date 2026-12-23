@@ -22,6 +22,7 @@ export function CompetitorList({ status }: { status: Status | null }) {
   const [filterKey, setFilterKey] = useState<(typeof FILTERS)[number]["key"]>("all");
   const [visibleRows, setVisibleRows] = useState(ROWS_PER_STEP);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [added, setAdded] = useState<{ id: string; isNew: boolean } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const run = async (action: () => Promise<void>) => {
@@ -35,13 +36,15 @@ export function CompetitorList({ status }: { status: Status | null }) {
   };
   const add = (event: SyntheticEvent) => {
     event.preventDefault();
+    setAdded(null);
     void run(async () => {
-      await addCompetitor(newId);
+      setAdded(await addCompetitor(newId));
       setNewId("");
     });
   };
   const remove = (id: string) => {
     if (window.confirm(`Stop tracking ${id}? Its history returns if you add it again.`)) {
+      setAdded(null);
       void run(() => removeCompetitor(id));
     }
   };
@@ -86,6 +89,15 @@ export function CompetitorList({ status }: { status: Status | null }) {
           {actionError ?? error}
         </p>
       )}
+
+      <div role="status">
+        {added && (
+          <p className="success">
+            {added.isNew ? "Now tracking" : "Already tracked:"} <a href={competitorHash(added.id)}>{added.id}</a>
+            {added.isNew && ". The first check comes in a few seconds."}
+          </p>
+        )}
+      </div>
 
       {!data && !error && <p className="muted">Loading...</p>}
       {data?.length === 0 && (
@@ -210,11 +222,7 @@ function CompetitorRow({ competitor, isSelected, onToggle, onRemove }: Competito
       </div>
       <div className="row-side">
         <span className="muted" title={lastCheckedAt ? formatTime(lastCheckedAt) : undefined}>
-          {competitor.checkStatus === "checking"
-            ? "Checking now"
-            : lastCheckedAt
-              ? `Checked ${formatAge(lastCheckedAt)}`
-              : "First check is coming"}
+          {describeCheck(competitor)}
         </span>
         <button type="button" className="quiet" aria-label={`Remove ${id}`} onClick={onRemove}>
           Remove
@@ -222,6 +230,12 @@ function CompetitorRow({ competitor, isSelected, onToggle, onRemove }: Competito
       </div>
     </li>
   );
+}
+
+function describeCheck({ checkStatus, lastCheckedAt }: Competitor): string {
+  if (checkStatus === "checking") return "Checking now";
+  if (!lastCheckedAt) return "First check is coming";
+  return `Checked ${formatAge(lastCheckedAt)}${checkStatus === "queued" ? ", next check is due" : ""}`;
 }
 
 function LastChange({ competitor }: { competitor: Competitor }) {

@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { competitors } from "../db/schema.js";
-import type { AnnouncePolls } from "./competitors.js";
+import { parseExternalId, type AnnouncePolls } from "./competitors.js";
 import { ApiError } from "./errors.js";
 
 const MAX_IDS = 50;
@@ -20,7 +20,8 @@ export function checkRoutes(app: FastifyInstance, db: Database, announce: Announ
     }
 
     const now = new Date();
-    const isTracked = and(inArray(competitors.externalId, ids), isNull(competitors.removedAt));
+    const validIds = ids.filter((id) => parseExternalId(id) !== null);
+    const isTracked = and(inArray(competitors.externalId, validIds), isNull(competitors.removedAt));
     const tracked = await db.select({ externalId: competitors.externalId }).from(competitors).where(isTracked);
     // A poll that is running now is already the answer to the request.
     const started = await db

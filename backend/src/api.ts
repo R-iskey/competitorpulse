@@ -40,7 +40,6 @@ const app = await createServer({
 
 onShutdown(app.log, async () => {
   await app.close();
-  await Promise.all([rate.close(), queue.close()]);
-  await close();
+  await Promise.allSettled([rate.close(), queue.close(), close()]);
 });
 await app.listen({ host: "0.0.0.0", port: config.PORT });

@@ -181,6 +181,8 @@ function failureCause(poll: Poll): string {
       return "the source sent an unreadable answer";
     case "no_usable_fields":
       return "the source sent an empty listing";
+    case "not_saved":
+      return "the answer could not be stored";
     case null:
       return "unknown error";
   }

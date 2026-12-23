@@ -28,11 +28,18 @@ Every setting can come from the shell or from a `.env` file. See `.env.example`.
 LISTING_SOURCE_URL=http://host.docker.internal:5000 docker compose up
 ```
 
-`host.docker.internal` reaches a service on your own machine. `localhost` would point into the container.
-
-**LLM:** by default the system uses the provided mock LLM server. It returns one text per request, so each change gets its own call. A real model with an OpenAI-compatible API can describe up to 20 changes in one call:
+If your own instance uses port 4002 or 4001, move the bundled ones out of the way:
 
 ```bash
+LISTING_SOURCE_PORT=14002 LISTING_SOURCE_URL=http://host.docker.internal:4002 docker compose up
+MOCK_LLM_PORT=14001 LLM_BASE_URL=http://host.docker.internal:4001/v1 docker compose up
+```
+
+`host.docker.internal` reaches a service on your own machine. `localhost` would point into the container.
+
+**LLM:** by default the system uses the provided mock LLM server. It returns one text per request, so each change gets its own call. A real model with an OpenAI-compatible API can describe up to 20 changes in one call. In `.env`:
+
+```dotenv
 LLM_BASE_URL=https://api.openai.com/v1
 LLM_MODEL=<model name>
 LLM_API_KEY=<key>
@@ -43,9 +50,9 @@ LLM_TIMEOUT_MS=45000
 
 ### Compare two models
 
-Set a second model, and every call goes to one of the two at random. This needs no extra calls, so the daily cap is not affected. After a failure of one model, the next call goes to the other.
+Set a second model, and every call goes to one of the two at random. This needs no extra calls, so the daily cap is not affected. After a failure of one model, the next call goes to the other. In `.env`:
 
-```bash
+```dotenv
 LLM_BASE_URL=https://api.kie.ai/gemini-3-8-flash-openai/v1
 LLM_MODEL=gemini-3-8-flash-openai
 LLM_API_KEY=<key>
@@ -70,7 +77,7 @@ To send the same 20 difficult changes to both models once, outside the applicati
 npm run compare-models -w backend
 ```
 
-It reads the same settings from the shell. The set has similar names, prices that cannot be compared, a price that returned, and a listing that tries to give instructions to the model.
+It reads the same settings from `.env` or the shell. The set has similar names, prices that cannot be compared, a price that returned, and a listing that tries to give instructions to the model.
 
 First results from 2026-12-23, one call each, so they show that both work and not which one is better:
 
@@ -134,6 +141,7 @@ The full design with its alternatives and risks is in `docs/designs/competitorpu
 
 * Login, organizations and notifications. The assignment asks for one internal user.
 * Deletion of old history. Everything is kept, so 90 days are covered, but the table grows by about 390,000 rows a day at full size.
+* Cloud deployment. It would need a login first, because anyone could otherwise use the paid LLM.
 * Other signals, such as news, investments or job openings.
 
 ## Development
@@ -152,7 +160,7 @@ The tests use a real PostgreSQL and Redis, on ports 55432 and 56379.
 
 ### Load test
 
-It runs 6,000 competitors for 75 minutes in a separate system with its own data:
+It runs 6,000 competitors for 75 minutes in a separate system with its own data. It needs Docker Compose 2.24.4 or later:
 
 ```bash
 node load-test/generate-fixtures.mjs

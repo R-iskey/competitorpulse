@@ -22,37 +22,46 @@ describe("adaptive rate", () => {
 
   test("answers to one burst lower the rate once", async () => {
     const burst = Date.now() - 10;
-    const rates = await Promise.all(Array.from({ length: 20 }, () => rate.lower(burst)));
+    const rates = await Promise.all(Array.from({ length: 20 }, () => rate.lower(burst, 0)));
     expect(rates).toEqual(Array(20).fill(4));
     expect(await queue.getGlobalRateLimit()).toMatchObject({ max: 1, duration: 250 });
     await sleep(5);
-    expect(await rate.lower(Date.now())).toBeCloseTo(3.2);
+    expect(await rate.lower(Date.now(), 0)).toBeCloseTo(3.2);
   });
 
   test("the rate never reaches zero", async () => {
-    for (let count = 0; count < 40; count += 1) await rate.lower(Date.now() + count * 1000);
+    for (let count = 0; count < 40; count += 1) await rate.lower(Date.now() + count * 1000, 0);
     expect(await rate.current()).toBeCloseTo(0.05);
   });
 
-  test("the rate recovers in steps to the configured one", async () => {
-    await rate.lower(Date.now());
-    await rate.recover();
-    expect(await rate.current()).toBeCloseTo(4.25);
-    // A second worker in the same minute does not raise it again.
-    await rate.recover();
-    expect(await rate.current()).toBeCloseTo(4.25);
+  test("the rate recovers step by step until the limit of the queue is gone", async () => {
+    await rate.lower(Date.now(), 0);
+    let now = Date.now();
+    const steps: number[] = [];
+    for (let minute = 0; minute < 4; minute += 1) {
+      now += 60_000;
+      await rate.recover(now);
+      // A second worker in the same minute does not raise it again.
+      await rate.recover(now + 1000);
+      steps.push(Math.round((await rate.current()) * 100) / 100);
+    }
+    expect(steps).toEqual([4.25, 4.5, 4.75, 5]);
+    expect(await queue.getGlobalRateLimit()).toBeNull();
   });
 
-  test("a full recovery removes the limit of the queue", async () => {
-    const almost = createAdaptiveRate(queue, testRedis(), 5);
-    await rate.lower(Date.now());
-    const lower = createAdaptiveRate(queue, testRedis(), 3);
-    await sleep(100);
-    // The configured rate is now below the stored one, for example after a restart with new settings.
-    await lower.recover();
+  test("a stored rate above a new, lower setting is not used", async () => {
+    await rate.lower(Date.now(), 0);
+    expect(await queue.getGlobalRateLimit()).not.toBeNull();
+    const restarted = createAdaptiveRate(queue, testRedis(), 3);
+    await restarted.start();
     expect(await queue.getGlobalRateLimit()).toBeNull();
-    expect(await lower.current()).toBe(3);
-    await Promise.all([almost.close(), lower.close()]);
+    expect(await restarted.current()).toBe(3);
+    await restarted.close();
+  });
+
+  test("a long pause is not shortened by answers that arrive with it", async () => {
+    await Promise.all([10_000, 1000, 500, 2000].map((pause) => rate.lower(Date.now(), pause)));
+    expect(await queue.getRateLimitTtl()).toBeGreaterThan(9000);
   });
 
   test("a pause is visible, and a missing Redis is reported as unknown", async () => {

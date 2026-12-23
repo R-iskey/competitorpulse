@@ -1,6 +1,6 @@
 // Sends the same 20 changes to every configured model once and prints the answers side by side.
 // This makes real calls, which cost money. They are not counted in the daily cap of the application.
-import { llmModels, loadConfig } from "../src/config.js";
+import { llmModels, loadLlmConfig } from "../src/config.js";
 import type { FieldChange } from "../src/listing/compare.js";
 import type { ListingField } from "../src/listing/fields.js";
 import type { ChangeToDescribe } from "../src/summaries/claim.js";
@@ -64,7 +64,7 @@ const cases: Omit<ChangeToDescribe, "changeId">[] = [
 ];
 const changes = cases.map((entry, index) => ({ changeId: String(1001 + index), ...entry }));
 
-const config = loadConfig();
+const config = loadLlmConfig();
 const models = llmModels(config);
 const answers = await Promise.all(
   models.map(async (model) => {

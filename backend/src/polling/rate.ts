@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { ConnectionOptions } from "bullmq";
 import { Redis, type RedisOptions } from "ioredis";
 import type { PollQueue } from "./queue.js";
@@ -16,9 +17,14 @@ export function millisecondsBetweenRequests(requestsPerSecond: number): number {
  * The state is in Redis, so it is the same for all workers. Without it, every worker uses the configured rate.
  */
 export interface AdaptiveRate {
-  /** Lowers the rate, unless the request started before the last drop. Returns the current rate. */
-  lower: (requestedAt: number) => Promise<number>;
-  recover: () => Promise<void>;
+  /**
+   * Pauses the queue and lowers the rate, unless the request started before the last drop.
+   * Returns the current rate.
+   */
+  lower: (requestedAt: number, pauseMs: number) => Promise<number>;
+  recover: (now?: number) => Promise<void>;
+  /** Waits for Redis and applies the stored rate, but never more than the configured one. */
+  start: () => Promise<void>;
   current: () => Promise<number>;
   close: () => Promise<void>;
 }
@@ -65,17 +71,36 @@ export function createAdaptiveRate(
     else await queue.setGlobalRateLimit(1, millisecondsBetweenRequests(rate));
   };
 
+  const current = async () => Math.min(Number((await redis.hget(key, "rate")) ?? configured), configured);
+
+  // Up to 50 polls can report a 429 together. One after another, none undoes what another one set.
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(task: () => Promise<T>): Promise<T> => {
+    const result = last.then(task);
+    last = result.catch(() => undefined);
+    return result;
+  };
+
   return {
-    lower: async (requestedAt) => {
-      const rate = Number(await redis.eval(LOWER_SCRIPT, 1, key, configured, requestedAt, Date.now(), lowest));
-      await apply(rate);
-      return rate;
+    lower: (requestedAt, pauseMs) =>
+      inTurn(async () => {
+        if (pauseMs > Math.max(0, await queue.getRateLimitTtl())) await queue.rateLimit(Math.ceil(pauseMs));
+        const rate = Number(await redis.eval(LOWER_SCRIPT, 1, key, configured, requestedAt, Date.now(), lowest));
+        await apply(rate);
+        return rate;
+      }),
+    recover: (now = Date.now()) =>
+      inTurn(async () => {
+        if (redis.status !== "ready") return;
+        await apply(Number(await redis.eval(RECOVER_SCRIPT, 1, key, configured, now)));
+      }),
+    start: async () => {
+      while (redis.status !== "ready") await sleep(100);
+      await inTurn(async () => {
+        await apply(await current());
+      });
     },
-    recover: async () => {
-      if (redis.status !== "ready") return;
-      await apply(Number(await redis.eval(RECOVER_SCRIPT, 1, key, configured, Date.now())));
-    },
-    current: async () => Math.min(Number((await redis.hget(key, "rate")) ?? configured), configured),
+    current,
     close: () => {
       redis.disconnect();
       return Promise.resolve();

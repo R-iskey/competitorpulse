@@ -24,7 +24,7 @@ const GROUPS: { title: string; needsMock?: true; actions: Action[] }[] = [
       {
         action: "incomplete",
         label: "Leave out a field 5 times",
-        result: "The timeline names the missing field and keeps its last known value.",
+        result: "The timeline names the missing field. It is not reported as a change.",
       },
     ],
   },
@@ -75,7 +75,7 @@ export function Simulator({ status, onDone }: { status: Status | null; onDone: (
   const restart: Action = {
     action: "restart",
     label: "Start again",
-    result: "All samples return to their first version, which the next checks report as changes.",
+    result: "All samples return to their first version, which the next checks report as changes. The count of AI calls shows the real number again.",
   };
 
   if (!status) return <p className="muted">Loading...</p>;

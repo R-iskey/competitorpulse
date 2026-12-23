@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { createAnnouncer } from "../src/api/announce.js";
 import { createServer } from "../src/api/server.js";
 import type { CompetitorView, SnapshotView } from "../src/api/present.js";
+import { connectDatabase } from "../src/db/client.js";
 import { changes, competitors, llmState, llmUsage } from "../src/db/schema.js";
 import { missingFields } from "../src/listing/compare.js";
 import type { Listing } from "../src/listing/fields.js";
@@ -234,7 +235,7 @@ describe("API", () => {
     }
   });
 
-  test("a competitor is added quickly while Redis is down", async () => {
+  test("announcing a poll gives up quickly while Redis is down", async () => {
     const warnings: unknown[] = [];
     const log = { info: () => undefined, warn: (detail: unknown) => warnings.push(detail), error: () => undefined };
     const queue = createPollQueue({ host: "127.0.0.1", port: 1 });
@@ -246,7 +247,19 @@ describe("API", () => {
     await queue.close();
   });
 
-  test("health needs the database", async () => {
+  test("health is good with a database and bad without one", async () => {
     expect((await app.inject("/health")).json()).toEqual({ status: "ok" });
+    const lost = connectDatabase("postgres://127.0.0.1:1/none", () => undefined);
+    const server = await createServer({
+      db: lost.db,
+      announce: () => Promise.resolve(),
+      dailyCap: 1,
+      status: { intervalSeconds: 1, requestsPerSecond: 1, readRate: () => Promise.resolve(null) },
+    });
+    const response = await server.inject("/health");
+    expect(response.statusCode).toBe(500);
+    expect(response.body).not.toContain("127.0.0.1");
+    await server.close();
+    await lost.close();
   });
 });

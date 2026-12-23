@@ -56,6 +56,26 @@ const Settings = z.object({
 
 export type Config = z.output<typeof Settings>;
 
+/** The settings of the LLM alone, for tools that need no database. */
+const LlmSettings = Settings.pick({
+  LLM_BASE_URL: true,
+  LLM_MODEL: true,
+  LLM_API_KEY: true,
+  LLM_API: true,
+  LLM_REASONING_EFFORT: true,
+  LLM_INPUT_PRICE: true,
+  LLM_OUTPUT_PRICE: true,
+  LLM_B_BASE_URL: true,
+  LLM_B_MODEL: true,
+  LLM_B_API_KEY: true,
+  LLM_B_API: true,
+  LLM_B_REASONING_EFFORT: true,
+  LLM_B_INPUT_PRICE: true,
+  LLM_B_OUTPUT_PRICE: true,
+  LLM_TIMEOUT_MS: true,
+});
+export type LlmConfig = z.output<typeof LlmSettings>;
+
 export interface LlmModel {
   baseUrl: string;
   model: string;
@@ -69,7 +89,7 @@ export interface LlmModel {
 }
 
 /** One model, or two when an A/B test is configured. The address and key of the first are the default. */
-export function llmModels(config: Config): LlmModel[] {
+export function llmModels(config: LlmConfig): LlmModel[] {
   const first: LlmModel = {
     baseUrl: config.LLM_BASE_URL,
     model: config.LLM_MODEL,
@@ -95,9 +115,17 @@ export function llmModels(config: Config): LlmModel[] {
 
 /** Reads the settings and names every missing or invalid one. Values are not printed, because some are secret. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  return parseSettings(Settings, env);
+}
+
+export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
+  return parseSettings(LlmSettings, env);
+}
+
+function parseSettings<T>(settings: z.ZodType<T>, env: NodeJS.ProcessEnv): T {
   // Docker Compose passes unset values as empty strings.
   const present = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ""));
-  const result = Settings.safeParse(present);
+  const result = settings.safeParse(present);
   if (result.success) return result.data;
   const problems = result.error.issues.map((issue) => `- ${issue.path.join(".")}: ${issue.message}`);
   throw new Error(`Invalid settings:\n${problems.join("\n")}`);

@@ -75,7 +75,8 @@ services:
     working_dir: /source
     command: ["node", "listing-source-server.mjs"]
     volumes: ["./files/listing-source:/source:ro"]
-    ports: ["127.0.0.1:4002:4002"]
+    # Change the port on this machine when your own source already uses 4002.
+    ports: ["127.0.0.1:${LISTING_SOURCE_PORT:-4002}:4002"]
 
   mock-llm:
     image: python:3.13-alpine
@@ -85,7 +86,7 @@ services:
       PYTHONUNBUFFERED: "1"
     command: ["python3", "/mock/mock-llm-server.py"]
     volumes: ["./files/mock-llm:/mock:ro"]
-    ports: ["127.0.0.1:4001:4001"]
+    ports: ["127.0.0.1:${MOCK_LLM_PORT:-4001}:4001"]
 
   migrate:
     <<: *app

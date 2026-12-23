@@ -3,6 +3,7 @@ import type { CallbackHandlerMethods } from "@langchain/core/callbacks/base";
 import { ChatOpenAI } from "@langchain/openai";
 import { z } from "zod";
 import { parsePrice } from "../listing/price.js";
+import { storableText } from "../text.js";
 import type { LlmModel } from "../config.js";
 import type { ChangeToDescribe, LlmResult, TokenUsage } from "./claim.js";
 import { GROUP_SYSTEM_MESSAGE, groupMessage, singleChangeMessage, SYSTEM_MESSAGE } from "./prompt.js";
@@ -131,7 +132,7 @@ const Usage = z.object({ input_tokens: z.number(), output_tokens: z.number() });
 
 /** Returns null when the text cannot be shown, or when it does not mention the new price. */
 export function validSummary(change: ChangeToDescribe, text: string): string | null {
-  const summary = text.trim();
+  const summary = storableText(text).trim();
   if (summary === "" || summary.length > MAX_SUMMARY_LENGTH) return null;
   const newPrice = change.fields.find((field) => field.field === "price")?.new;
   return newPrice === undefined || mentionsPrice(summary, newPrice) ? summary : null;

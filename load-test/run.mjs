@@ -24,6 +24,13 @@ const query = (sql) => {
 };
 const statusCounts = async () => (await (await fetch(`${SOURCE}/control/stats`)).json()).byStatus;
 
+// The containers may still be starting.
+for (let attempt = 0; ; attempt += 1) {
+  const isReady = await fetch(`${API}/health`).then((response) => response.ok, () => false);
+  if (isReady) break;
+  if (attempt === 60) throw new Error("The API did not start within a minute");
+  await sleep(1000);
+}
 await post(`${SOURCE}/control/reset`, {});
 await post(`${SOURCE}/control/configure`, { versionIntervalSeconds: 0 });
 const startedAt = Date.now();

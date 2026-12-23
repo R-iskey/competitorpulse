@@ -15,5 +15,17 @@ services:
     environment: &settings
       POLL_INTERVAL_SECONDS: ${LOAD_INTERVAL_SECONDS:-900}
       SOURCE_REQUESTS_PER_SECOND: "4.5"
+      # Set here, so that a .env file can never send this test to a real website or a paid model.
+      LISTING_SOURCE_URL: http://listing-source:4002
+      LLM_BASE_URL: http://mock-llm:4001/v1
+      LLM_MODEL: mock-llm
+      LLM_API_KEY: not-needed
+      LLM_API: chat
+      LLM_GROUP_SIZE: "1"
+      LLM_MIN_SECONDS_BETWEEN_CALLS: "0"
+      LLM_B_MODEL: ""
+      LANGFUSE_PUBLIC_KEY: ""
+      LANGFUSE_SECRET_KEY: ""
+      DEV_TOOLS: "false"
   worker:
     environment: *settings

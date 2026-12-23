@@ -11,6 +11,8 @@ import { savePoll } from "./save-poll.js";
 
 /** Time to save the result after the request ended. */
 const CLAIM_MARGIN_MS = 20_000;
+/** A claim that took longer gives its place back. Otherwise jobs held up together would all start at once. */
+const MAX_CLAIM_DELAY_MS = 1000;
 
 export interface PollWorkerOptions {
   db: Database;
@@ -39,7 +41,7 @@ export function startPollWorker(options: PollWorkerOptions): Worker<PollJob> {
     limiter: { max: 1, duration: millisecondsBetweenRequests(requestsPerSecond) },
   });
   worker.on("failed", (job, error) => {
-    log.error({ competitorId: job?.data.competitorId, err: error }, "Poll could not be saved");
+    log.error({ competitorId: job?.data.competitorId, err: error }, "Poll did not finish");
   });
   worker.on("error", (error) => {
     log.error({ err: error }, "Poll queue error");
@@ -48,9 +50,15 @@ export function startPollWorker(options: PollWorkerOptions): Worker<PollJob> {
 }
 
 async function runPoll(options: PollWorkerOptions, competitorId: number): Promise<void> {
-  const { db, queue, fetchListing, log, intervalMs, sourceTimeoutMs, rate } = options;
+  const { db, fetchListing, log, intervalMs, sourceTimeoutMs, rate } = options;
+  const releasedAt = performance.now();
   const claim = await claimPoll(db, competitorId, sourceTimeoutMs + CLAIM_MARGIN_MS);
   if (!claim) return;
+  if (performance.now() - releasedAt > MAX_CLAIM_DELAY_MS) {
+    await releaseClaim(db, competitorId, claim.token);
+    // Returns the job to the queue, where it waits for a new place.
+    throw new RateLimitError();
+  }
 
   const requestedAt = Date.now();
   const startedAt = performance.now();
@@ -59,18 +67,19 @@ async function runPoll(options: PollWorkerOptions, competitorId: number): Promis
 
   if (result.kind === "rate_limited") {
     await releaseClaim(db, competitorId, claim.token);
-    await pauseQueue(queue, result.retryAfterMs);
-    const requestsPerSecond = await rate.lower(requestedAt);
+    const requestsPerSecond = await rate.lower(requestedAt, result.retryAfterMs);
     log.warn({ retryAfterMs: result.retryAfterMs, requestsPerSecond }, "The source limited our requests");
     // Returns the job to the queue. It does not count as a failure.
     throw new RateLimitError();
   }
 
-  const saved = await savePoll(
-    db,
-    { competitorId, token: claim.token, result, fetchedAt: new Date(), durationMs },
-    intervalMs,
-  );
+  const attempt = { competitorId, token: claim.token, result, fetchedAt: new Date(), durationMs };
+  const saved = await savePoll(db, attempt, intervalMs).catch((error: unknown) => {
+    log.error({ externalId: claim.externalId, err: error }, "Poll could not be saved");
+    // The answer itself may be the reason. A failed poll is visible and keeps the schedule going.
+    const notSaved = { kind: "failed", errorCode: "not_saved", httpStatus: null } as const;
+    return savePoll(db, { ...attempt, result: notSaved }, intervalMs);
+  });
   if (saved?.outcome === "failed") {
     log.warn({ externalId: claim.externalId, durationMs, ...result }, "Poll failed");
   }
@@ -100,10 +109,4 @@ async function releaseClaim(db: Database, competitorId: number, token: string): 
     .update(competitors)
     .set({ attemptToken: null, attemptExpiresAt: null })
     .where(and(eq(competitors.id, competitorId), eq(competitors.attemptToken, token)));
-}
-
-/** A second 429 can lengthen the pause, but not shorten it. */
-async function pauseQueue(queue: PollQueue, pauseMs: number): Promise<void> {
-  const remainingMs = await queue.getRateLimitTtl();
-  if (pauseMs > remainingMs) await queue.rateLimit(Math.ceil(pauseMs));
 }

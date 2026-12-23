@@ -12,7 +12,11 @@ const MAX_ID_LENGTH = 200;
 export type AnnouncePolls = (competitorIds: number[], isManual: boolean) => Promise<void>;
 
 const ListQuery = z.object({
-  q: z.string().trim().optional(),
+  q: z
+    .string()
+    .trim()
+    .regex(/^\P{Cc}*$/u)
+    .optional(),
   limit: z.coerce.number().int().min(1).optional(),
 });
 
@@ -31,10 +35,13 @@ export function parseExternalId(value: string): string | null {
 }
 
 export async function findTracked(db: Database, externalId: string): Promise<typeof competitors.$inferSelect> {
-  const [row] = await db
-    .select()
-    .from(competitors)
-    .where(and(eq(competitors.externalId, externalId.trim()), isNull(competitors.removedAt)));
+  const id = parseExternalId(externalId);
+  const [row] = id
+    ? await db
+        .select()
+        .from(competitors)
+        .where(and(eq(competitors.externalId, id), isNull(competitors.removedAt)))
+    : [];
   if (!row) throw new ApiError(404, "not_tracked", "This competitor is not tracked.");
   return row;
 }
@@ -42,7 +49,9 @@ export async function findTracked(db: Database, externalId: string): Promise<typ
 export function competitorRoutes(app: FastifyInstance, db: Database, announce: AnnouncePolls): void {
   app.get("/api/competitors", async (request) => {
     const query = ListQuery.safeParse(request.query);
-    if (!query.success) throw new ApiError(400, "invalid_query", "The limit must be a positive whole number.");
+    if (!query.success) {
+      throw new ApiError(400, "invalid_query", "Use a positive whole number as the limit and plain text as the search.");
+    }
     const { q, limit } = query.data;
     const rows = db
       .select({ competitor: competitors, lastChange: { kind: changes.kind, fields: changes.fields } })
@@ -126,9 +135,8 @@ async function untrack(db: Database, externalId: string): Promise<void> {
       .update(competitors)
       .set({ removedAt: new Date(), attemptToken: null, attemptExpiresAt: null })
       .where(eq(competitors.id, id));
-    await tx
-      .update(changes)
-      .set({ summaryStatus: "cancelled" })
-      .where(and(eq(changes.competitorId, id), eq(changes.summaryStatus, "pending")));
+    const isWaiting = and(eq(changes.competitorId, id), eq(changes.summaryStatus, "pending"));
+    await tx.select({ id: changes.id }).from(changes).where(isWaiting).orderBy(changes.id).for("update");
+    await tx.update(changes).set({ summaryStatus: "cancelled" }).where(isWaiting);
   });
 }

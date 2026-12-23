@@ -1,6 +1,7 @@
+import { gte } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { Database } from "../db/client.js";
-import { llmState, llmUsage } from "../db/schema.js";
+import { llmCalls, llmState, llmUsage } from "../db/schema.js";
 import { utcDay } from "../summaries/claim.js";
 import { ApiError } from "./errors.js";
 
@@ -40,7 +41,9 @@ export function devRoutes(app: FastifyInstance, db: Database, settings: DevSetti
       async () => {
         await source("reset");
         if (settings.mockLlmUrl !== null) await llm("reset");
-        await setCallsToday(0);
+        // Back to the calls that were really made, so that the daily cap stays true.
+        const today = new Date(`${utcDay(new Date())}T00:00:00Z`);
+        await setCallsToday(await db.$count(llmCalls, gte(llmCalls.finishedAt, today)));
         await db.update(llmState).set({ blockedUntil: null, failuresInARow: 0, lastError: null });
       },
     ],

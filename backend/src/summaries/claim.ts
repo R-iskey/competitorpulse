@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { Database, Transaction } from "../db/client.js";
 import { changes, competitors, llmCalls, llmState, llmUsage, type ChangeKind } from "../db/schema.js";
 import type { FieldChange } from "../listing/compare.js";
+import { storableText } from "../text.js";
 
 const MINUTE_MS = 60 * 1000;
 const SKIP_AFTER_MS = 48 * 60 * MINUTE_MS;
@@ -104,6 +105,8 @@ export async function finishCall(
     if (state.callToken !== call.token) return false;
 
     const ids = call.changes.map((change) => Number(change.changeId));
+    // Locked in one fixed order, so that removing a competitor at the same moment cannot cause a deadlock.
+    await tx.select({ id: changes.id }).from(changes).where(inArray(changes.id, ids)).orderBy(changes.id).for("update");
     const isAlone = ids.length === 1;
     switch (result.kind) {
       case "answered":
@@ -147,7 +150,7 @@ export async function finishCall(
       callExpiresAt: null,
       failuresInARow,
       blockedUntil: answered ? null : new Date(now.getTime() + pauseMs),
-      lastError: result.kind === "answered" ? null : result.error.slice(0, 500),
+      lastError: result.kind === "answered" ? null : storableText(result.error).slice(0, 500),
     });
     return true;
   });

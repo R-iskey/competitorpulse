@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import fastifyCompress from "@fastify/compress";
 import fastifyStatic from "@fastify/static";
 import { sql } from "drizzle-orm";
 import Fastify, { LogController, type FastifyInstance } from "fastify";
@@ -35,6 +36,14 @@ export async function createServer(options: ServerOptions): Promise<FastifyInsta
     logController: new LogController({ disableRequestLogging: true }),
     routerOptions: { maxParamLength: MAX_ENCODED_ID_LENGTH },
   });
+
+  // Some clients send this content type with every request, also with an empty DELETE.
+  const parseJson = app.getDefaultJsonParser("error", "error");
+  app.addContentTypeParser("application/json", { parseAs: "string" }, (request, body: string, done) => {
+    if (body === "") done(null, undefined);
+    else void parseJson(request, body, done);
+  });
+  await app.register(fastifyCompress);
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof ApiError) {

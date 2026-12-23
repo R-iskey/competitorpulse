@@ -8,7 +8,7 @@ export interface Refreshing<T> {
   refresh: () => Promise<void>;
 }
 
-/** Loads data at once and then every 5 seconds while the page is visible. `load` must be stable. */
+/** Loads data at once and then again 5 seconds after each answer while the page is visible. `load` must be stable. */
 export function useRefreshing<T>(load: () => Promise<T>): Refreshing<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -27,16 +27,23 @@ export function useRefreshing<T>(load: () => Promise<T>): Refreshing<T> {
   }, [load]);
 
   useEffect(() => {
-    const refreshIfVisible = () => {
+    let isActive = true;
+    let timer: number | undefined;
+    // The next load starts only after the previous one ended, so slow answers still arrive.
+    const loop = async () => {
+      if (document.visibilityState === "visible") await refresh();
+      if (isActive) timer = window.setTimeout(() => void loop(), REFRESH_EVERY_MS);
+    };
+    const refreshWhenBack = () => {
       if (document.visibilityState === "visible") void refresh();
     };
-    void refresh();
-    const timer = setInterval(refreshIfVisible, REFRESH_EVERY_MS);
-    document.addEventListener("visibilitychange", refreshIfVisible);
+    void loop();
+    document.addEventListener("visibilitychange", refreshWhenBack);
     return () => {
+      isActive = false;
       latestRequest.current += 1;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refreshIfVisible);
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refreshWhenBack);
     };
   }, [refresh]);
 

@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { asc, eq } from "drizzle-orm";
 import type { Worker } from "bullmq";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { createAnnouncer } from "../src/api/announce.js";
 import { competitors, polls } from "../src/db/schema.js";
 import { createSourceClient } from "../src/listing/source-client.js";
 import { selectDuePolls } from "../src/polling/dispatcher.js";
@@ -139,6 +140,25 @@ describe("polling", () => {
     start();
     await dispatch();
     await until(async () => (await pollsOf(id)).length === 1);
+  });
+
+  test("many new competitors do not displace the ones that are already due", async () => {
+    const scheduled = { nextPollReason: "scheduled" as const };
+    const announce = createAnnouncer(queue, log);
+    const fresh: number[] = [];
+    for (let index = 0; index < 120; index += 1) {
+      const { id } = await addCompetitor(database.db, `fresh-${index}`);
+      fresh.push(id);
+      await announce([id], false);
+    }
+    for (let index = 0; index < 30; index += 1) await addCompetitor(database.db, `known-${index}`, scheduled);
+    start(200);
+    const keepDispatching = setInterval(() => void dispatch(), 100);
+    await until(() => source.requests.length === 150);
+    clearInterval(keepDispatching);
+    const order = source.requests.map((request) => request.path.includes("known"));
+    // At most the 50 that were queued first can stand before them, and then they alternate.
+    expect(order.lastIndexOf(true)).toBeLessThan(120);
   });
 
   test("a manual check goes ahead of polls that are already queued", async () => {

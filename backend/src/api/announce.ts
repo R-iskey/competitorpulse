@@ -3,6 +3,8 @@ import { enqueuePolls, type PollQueue } from "../polling/queue.js";
 import type { AnnouncePolls } from "./competitors.js";
 
 const TIMEOUT_MS = 500;
+/** With this many jobs waiting, only the dispatcher adds first polls, so that they do not displace scheduled ones. */
+const BUSY_QUEUE = 50;
 
 /** Adds urgent polls to the queue at once. Without Redis, the dispatcher finds them in PostgreSQL later. */
 export function createAnnouncer(queue: PollQueue, log: Logger): AnnouncePolls {
@@ -14,7 +16,11 @@ export function createAnnouncer(queue: PollQueue, log: Logger): AnnouncePolls {
       }, TIMEOUT_MS);
     });
     const duePolls = competitorIds.map((competitorId) => ({ competitorId, isManual }));
-    const adding = enqueuePolls(queue, duePolls);
+    const add = async () => {
+      const isBusy = !isManual && (await queue.getJobCountByTypes("wait", "prioritized")) >= BUSY_QUEUE;
+      if (!isBusy) await enqueuePolls(queue, duePolls);
+    };
+    const adding = add();
     try {
       await Promise.race([adding, timeout]);
     } catch (error) {

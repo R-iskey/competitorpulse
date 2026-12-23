@@ -25,6 +25,9 @@ export function Timeline({ id }: { id: string }) {
     await refresh();
   };
   const latest = data?.snapshots[0];
+  // The id of the newest snapshot at the time of the request. A different one means that the check is done.
+  const [checkedAfter, setCheckedAfter] = useState<string | null>(null);
+  const isWaitingForCheck = checkedAfter !== null && !changesOnly && (latest?.id ?? "") === checkedAfter;
 
   return (
     <>
@@ -36,8 +39,16 @@ export function Timeline({ id }: { id: string }) {
           <h1 className="identifier">{id}</h1>
           {latest && !changesOnly && <p className="lead">Last checked {formatAge(latest.fetchedAt)}</p>}
         </div>
-        <button type="button" onClick={() => void run(() => checkNow([id]))}>
-          Check now
+        <button
+          type="button"
+          disabled={isWaitingForCheck}
+          onClick={() => {
+            setChangesOnly(false);
+            setCheckedAfter(latest?.id ?? "");
+            void run(() => checkNow([id]));
+          }}
+        >
+          {isWaitingForCheck ? "Checking..." : "Check now"}
         </button>
       </div>
       {(actionError ?? error) && (
@@ -165,15 +176,18 @@ function SnapshotCard({ snapshot, onRate }: SnapshotCardProps) {
         </dl>
       )}
       {snapshot.missingFields.length > 0 && (
-        <p className="problem">The source did not send: {snapshot.missingFields.join(", ")}. We keep the last known values.</p>
+        <p className="problem">
+          The source did not send: {snapshot.missingFields.join(", ")}. The next check is compared with the last known
+          value.
+        </p>
       )}
       {hasListing && (
         <div className="listing">
           <div>
-            <strong>{snapshot.title ?? "No title"}</strong> {snapshot.tagline ?? "No tagline"}
+            <strong>{snapshot.title ?? "Name not received"}</strong> {snapshot.tagline ?? "Tagline not received"}
           </div>
-          <div>{snapshot.price ?? "No price"}</div>
-          <div>{snapshot.description ?? "No description"}</div>
+          <div>{snapshot.price ?? "Price not received"}</div>
+          <div>{snapshot.description ?? "Description not received"}</div>
         </div>
       )}
     </article>

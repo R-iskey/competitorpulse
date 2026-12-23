@@ -11,7 +11,9 @@ const CURRENCY_BY_SYMBOL: Record<string, string> = { $: "USD", "€": "EUR", "£
 const SYMBOL_BY_CURRENCY: Record<string, string> = { USD: "$", EUR: "€", GBP: "£" };
 const UNIT_SUFFIX: Record<PriceUnit, string> = { month: "/mo", year: "/yr", seat_month: "/seat/mo" };
 
-const AMOUNT_PATTERN = /^([$€£]|[a-z]{3}(?=[\s\d]))\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(.*)$/i;
+/** Any short currency sign or code. Words such as "From" are longer texts or do not stand alone. */
+const AMOUNT_PATTERN = /^([^\s\d.,]{1,5})\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(.*)$/;
+const NOT_A_CURRENCY = /^(?:from|only|about|up|now|just|under|over|ab|dès|~|<|>|≈|\+|-|–)$/i;
 const UNIT_PATTERNS: [RegExp, PriceUnit][] = [
   [/^(?:\/|per )\s*seat\s*(?:\/|per )\s*(?:mo|month)$/i, "seat_month"],
   [/^(?:\/|per )\s*(?:mo|month)$/i, "month"],
@@ -24,15 +26,17 @@ export function parsePrice(raw: string): Price {
   if (/^free(?: forever)?$/i.test(text)) return { kind: "free" };
 
   const match = AMOUNT_PATTERN.exec(text);
-  if (!match) return { kind: "text", text };
+  if (!match || NOT_A_CURRENCY.test(match[1] ?? "")) return { kind: "text", text };
   const [, currencyText = "", whole = "", decimals = "", unitText = ""] = match;
   const unit = parseUnit(unitText);
   if (unit === undefined) return { kind: "text", text };
 
   const amount = Number(whole.replaceAll(",", "") + decimals);
-  if (amount === 0) return { kind: "free" };
-  const currency = CURRENCY_BY_SYMBOL[currencyText] ?? currencyText.toUpperCase();
-  return { kind: "amount", amount, currency, unit };
+  const isCode = /^[a-z]{3}$/i.test(currencyText);
+  const currency = CURRENCY_BY_SYMBOL[currencyText] ?? (isCode ? currencyText.toUpperCase() : currencyText);
+  // Something like "Plan 2" is not a price. An unusual currency needs a unit to be recognized.
+  if (unit === null && !isCode && !(currencyText in CURRENCY_BY_SYMBOL)) return { kind: "text", text };
+  return amount === 0 ? { kind: "free" } : { kind: "amount", amount, currency, unit };
 }
 
 /** Null means that no unit was given. Undefined means that the text is not a known unit. */

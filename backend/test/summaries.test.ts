@@ -342,7 +342,7 @@ describe("summaries", () => {
       expect(await startCall(database.db, spaced, new Date(start + 45_000))).not.toBeNull();
     });
 
-    test("after a crash the call expires, stays counted, and its late answer is ignored", async () => {
+    test("a call without an answer expires, stays counted, and its late answer is ignored", async () => {
       await addChange();
       const start = Date.now();
       const lost = await startCall(database.db, rules, new Date(start));
