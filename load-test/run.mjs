@@ -43,7 +43,14 @@ for (let index = 0; index < COUNT; index += 50) {
 console.log(`Added ${COUNT} competitors in ${Math.round(minute() * 60)} s`);
 
 let hasChanged = false;
+let lastSeen = minute();
 while (minute() < MINUTES) {
+  // Every step takes about a minute. A longer gap means that nothing ran in the meantime.
+  if (minute() - lastSeen > 3) {
+    const slept = Math.round(minute() - lastSeen);
+    throw new Error(`The computer was asleep for about ${slept} minutes, so this run proves nothing. Start again.`);
+  }
+  lastSeen = minute();
   if (!hasChanged && minute() >= CHANGE_AT_MINUTE) {
     await post(`${SOURCE}/control/advance`, {});
     hasChanged = true;
@@ -54,6 +61,8 @@ while (minute() < MINUTES) {
   const nextStop = hasChanged ? MINUTES : Math.min(CHANGE_AT_MINUTE, MINUTES);
   await sleep(Math.min(60_000, Math.max(100, (nextStop - minute()) * 60_000)));
 }
+
+if (minute() > MINUTES + 3) throw new Error("The computer was asleep, so this run proves nothing. Start again.");
 
 // The time after the last poll counts too, so a competitor that is forgotten at the end is found.
 const [firstCheck, longestGap] = query(`
