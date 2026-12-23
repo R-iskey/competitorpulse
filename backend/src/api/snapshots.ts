@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { changes, listingVersions, llmState, llmUsage, polls } from "../db/schema.js";
-import { utcDay } from "../summaries/claim.js";
+import { countedCalls, utcDay } from "../summaries/claim.js";
 import { findTracked } from "./competitors.js";
 import { ApiError } from "./errors.js";
 import { availability, presentSnapshot, type LlmAvailability } from "./present.js";
@@ -53,5 +53,5 @@ async function readAvailability(db: Database, dailyCap: number): Promise<LlmAvai
   const now = new Date();
   const [state] = await db.select().from(llmState);
   const [usage] = await db.select().from(llmUsage).where(eq(llmUsage.day, utcDay(now)));
-  return availability(state, usage?.calls ?? 0, dailyCap, now);
+  return availability(state, countedCalls(usage), dailyCap, now);
 }

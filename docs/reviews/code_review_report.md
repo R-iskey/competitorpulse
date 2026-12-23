@@ -21,6 +21,7 @@ Three independent reviewers read the finished code: two Claude agents (backend; 
 | Adding and "Check now" gave no visible answer | Fixed |
 | Invalid characters in ids gave a server error, and an empty JSON `DELETE` was rejected | Fixed, with tests |
 | The load test could use a paid model from `.env` | Fixed |
-| The simulator could reset the real count of LLM calls | Fixed: it returns to the real count |
+| The simulator could reset the real count of LLM calls | Fixed: simulated calls are counted separately |
 | Some tests promised more than they proved | Fixed: renamed or extended |
+| Second look by Codex at the fixes: four new problems, such as polling that stopped when every database answer was slow | Fixed, the main one with a test |
 | An LLM call started before midnight UTC can be sent after it | Not changed, decided by the author: a call counts for the day it was started. Only one call runs at a time |

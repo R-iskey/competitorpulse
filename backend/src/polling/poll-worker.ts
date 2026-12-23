@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { RateLimitError, Worker, type ConnectionOptions } from "bullmq";
 import { and, eq, isNull, lt, lte, or } from "drizzle-orm";
 import type { Database } from "../db/client.js";
@@ -11,8 +12,8 @@ import { savePoll } from "./save-poll.js";
 
 /** Time to save the result after the request ended. */
 const CLAIM_MARGIN_MS = 20_000;
-/** A claim that took longer gives its place back. Otherwise jobs held up together would all start at once. */
-const MAX_CLAIM_DELAY_MS = 1000;
+/** Longer than this, a claim could expire before its answer is saved. */
+const MAX_WAIT_MS = 15_000;
 
 export interface PollWorkerOptions {
   db: Database;
@@ -34,11 +35,13 @@ interface Claim {
 
 export function startPollWorker(options: PollWorkerOptions): Worker<PollJob> {
   const { queue, connection, log, requestsPerSecond, concurrency } = options;
-  const worker = new Worker<PollJob>(queue.name, (job) => runPoll(options, job.data.competitorId), {
+  const gapMs = millisecondsBetweenRequests(requestsPerSecond);
+  const pace = createPacer(gapMs);
+  const worker = new Worker<PollJob>(queue.name, (job) => runPoll(options, pace, job.data.competitorId), {
     connection: { ...connection, maxRetriesPerRequest: null },
     concurrency,
     // One request at a time, evenly spaced. Several at once could exceed the limit of the source.
-    limiter: { max: 1, duration: millisecondsBetweenRequests(requestsPerSecond) },
+    limiter: { max: 1, duration: gapMs },
   });
   worker.on("failed", (job, error) => {
     log.error({ competitorId: job?.data.competitorId, err: error }, "Poll did not finish");
@@ -49,14 +52,29 @@ export function startPollWorker(options: PollWorkerOptions): Worker<PollJob> {
   return worker;
 }
 
-async function runPoll(options: PollWorkerOptions, competitorId: number): Promise<void> {
+type Pace = (maxWaitMs: number) => Promise<boolean>;
+
+/** Lets one caller through per gap. Returns false when the wait would be too long. */
+function createPacer(gapMs: number): Pace {
+  let nextStart = 0;
+  return async (maxWaitMs) => {
+    const now = performance.now();
+    const start = Math.max(now, nextStart);
+    if (start - now > maxWaitMs) return false;
+    nextStart = start + gapMs;
+    if (start > now) await sleep(start - now);
+    return true;
+  };
+}
+
+async function runPoll(options: PollWorkerOptions, pace: Pace, competitorId: number): Promise<void> {
   const { db, fetchListing, log, intervalMs, sourceTimeoutMs, rate } = options;
-  const releasedAt = performance.now();
   const claim = await claimPoll(db, competitorId, sourceTimeoutMs + CLAIM_MARGIN_MS);
   if (!claim) return;
-  if (performance.now() - releasedAt > MAX_CLAIM_DELAY_MS) {
+  // The queue spaces the jobs. A slow database can hold several up and let them go together, so the
+  // requests are spaced once more.
+  if (!(await pace(MAX_WAIT_MS))) {
     await releaseClaim(db, competitorId, claim.token);
-    // Returns the job to the queue, where it waits for a new place.
     throw new RateLimitError();
   }
 

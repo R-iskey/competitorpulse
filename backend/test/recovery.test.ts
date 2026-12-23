@@ -178,6 +178,24 @@ describe("recovery", () => {
     await until(() => source.requests.length === 20, 12_000);
     const times = source.requests.map((request) => request.receivedAt);
     const busiest = Math.max(...times.map((from) => times.filter((at) => at >= from && at < from + 1000).length));
-    expect(busiest).toBeLessThanOrEqual(10);
+    // 5 per second, and one more for the borders of the second.
+    expect(busiest).toBeLessThanOrEqual(6);
+  });
+
+  test("polling goes on when every claim is slow", async () => {
+    await database.db.execute(sql`
+      create function slow_claim() returns trigger language plpgsql as $$
+      begin
+        if new.attempt_token is not null then perform pg_sleep(1.2); end if;
+        return new;
+      end $$`);
+    await database.db.execute(
+      sql`create trigger slow_claim before update on competitors for each row execute function slow_claim()`,
+    );
+    const { id } = await addCompetitor(database.db, "slow-claim");
+    startWorker(5);
+    await dispatch();
+    await until(async () => (await pollsOf(id)).length === 1, 5000);
+    await database.db.execute(sql`drop trigger slow_claim on competitors`);
   });
 });

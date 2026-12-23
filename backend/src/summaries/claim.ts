@@ -56,6 +56,11 @@ export function utcDay(now: Date): string {
   return now.toISOString().slice(0, 10);
 }
 
+/** Calls that count toward the daily cap. */
+export function countedCalls(usage: typeof llmUsage.$inferSelect | undefined): number {
+  return usage ? usage.calls + usage.simulatedCalls : 0;
+}
+
 /**
  * Starts a call when the rules allow it: counts it, marks it as running, and returns its changes.
  * The lock on the single state row makes sure that two workers cannot start a call together.
@@ -71,7 +76,7 @@ export async function startCall(db: Database, rules: CallRules, now: Date): Prom
     if (nextStart > now.getTime()) return null;
     const day = utcDay(now);
     const [usage] = await tx.select().from(llmUsage).where(eq(llmUsage.day, day));
-    if ((usage?.calls ?? 0) >= rules.dailyCap) return null;
+    if (countedCalls(usage) >= rules.dailyCap) return null;
 
     const group = await chooseChanges(tx, rules.groupSize, now);
     if (group.length === 0) return null;

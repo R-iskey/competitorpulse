@@ -15,12 +15,13 @@ export function Timeline({ id }: { id: string }) {
   const { data, error, refresh } = useRefreshing(load);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => Promise<void>, onError?: () => void) => {
     try {
       await action();
       setActionError(null);
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : String(reason));
+      onError?.();
     }
     await refresh();
   };
@@ -45,7 +46,12 @@ export function Timeline({ id }: { id: string }) {
           onClick={() => {
             setChangesOnly(false);
             setCheckedAfter(latest?.id ?? "");
-            void run(() => checkNow([id]));
+            void run(
+              () => checkNow([id]),
+              () => {
+                setCheckedAfter(null);
+              },
+            );
           }}
         >
           {isWaitingForCheck ? "Checking..." : "Check now"}

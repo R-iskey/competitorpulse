@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import type { Database } from "../db/client.js";
 import { changes, competitors, llmState, llmUsage } from "../db/schema.js";
 import type { RateView } from "../polling/rate.js";
-import { utcDay } from "../summaries/claim.js";
+import { countedCalls, utcDay } from "../summaries/claim.js";
 
 export interface StatusSettings {
   intervalSeconds: number;
@@ -57,7 +57,7 @@ export function statusRoutes(app: FastifyInstance, db: Database, settings: Statu
       pausedUntil: rate?.pausedUntil?.toISOString() ?? null,
       estimatedCycleSeconds: Math.max(settings.intervalSeconds, Math.ceil(tracked / requestsPerSecond)),
       llm: {
-        callsToday: usage?.calls ?? 0,
+        callsToday: countedCalls(usage),
         dailyCap: settings.dailyCap,
         waitingChanges: waiting?.changes ?? 0,
         unavailableUntil: blockedUntil && blockedUntil > now ? blockedUntil.toISOString() : null,

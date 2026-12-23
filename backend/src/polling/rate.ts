@@ -95,10 +95,15 @@ export function createAdaptiveRate(
         await apply(Number(await redis.eval(RECOVER_SCRIPT, 1, key, configured, now)));
       }),
     start: async () => {
-      while (redis.status !== "ready") await sleep(100);
-      await inTurn(async () => {
-        await apply(await current());
-      });
+      const tryOnce = () =>
+        inTurn(async () => {
+          await apply(await current());
+        }).then(
+          () => true,
+          () => false,
+        );
+      // Redis can also go away again at this very moment.
+      while (redis.status !== "ready" || !(await tryOnce())) await sleep(100);
     },
     current,
     close: () => {

@@ -110,11 +110,13 @@ describe("checks, status, simulator and tracing", () => {
       ["/control/advance", "{}"],
       ["/control/configure", '{"failNext":3}'],
     ]);
+    await database.db.insert(llmUsage).values({ day: new Date().toISOString().slice(0, 10), calls: 3 });
     expect(await act("cap-reached")).toBe(204);
-    expect((await status(server)).llm.callsToday).toBe(7);
+    expect((await status(server)).llm.callsToday).toBeGreaterThanOrEqual(7);
     await database.db.update(llmState).set({ blockedUntil: new Date(Date.now() + 60_000) });
     expect(await act("restart")).toBe(204);
-    expect((await status(server)).llm).toMatchObject({ callsToday: 0, unavailableUntil: null });
+    // The calls that were really made still count.
+    expect((await status(server)).llm).toMatchObject({ callsToday: 3, unavailableUntil: null });
     expect(await act("unknown")).toBe(404);
     provided.handle((_request, response) => {
       sendJson(response, 404, {});

@@ -168,6 +168,8 @@ export const changes = pgTable(
 export const llmUsage = pgTable("llm_usage", {
   day: date({ mode: "string" }).primaryKey(),
   calls: integer().notNull().default(0),
+  /** Added by the simulator to show the daily cap. The real count stays untouched. */
+  simulatedCalls: integer().notNull().default(0),
 });
 
 /** One row per finished LLM call, to compare models. */

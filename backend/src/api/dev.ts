@@ -1,7 +1,6 @@
-import { gte } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { Database } from "../db/client.js";
-import { llmCalls, llmState, llmUsage } from "../db/schema.js";
+import { llmState, llmUsage } from "../db/schema.js";
 import { utcDay } from "../summaries/claim.js";
 import { ApiError } from "./errors.js";
 
@@ -22,11 +21,11 @@ export function devRoutes(app: FastifyInstance, db: Database, settings: DevSetti
     }
     return control(`${settings.mockLlmUrl}/control/${path}`, body);
   };
-  const setCallsToday = (calls: number) =>
+  const simulateCalls = (simulatedCalls: number) =>
     db
       .insert(llmUsage)
-      .values({ day: utcDay(new Date()), calls })
-      .onConflictDoUpdate({ target: llmUsage.day, set: { calls } });
+      .values({ day: utcDay(new Date()), simulatedCalls })
+      .onConflictDoUpdate({ target: llmUsage.day, set: { simulatedCalls } });
 
   const actions = new Map<string, () => Promise<unknown>>([
     ["next-version", () => source("advance")],
@@ -35,15 +34,13 @@ export function devRoutes(app: FastifyInstance, db: Database, settings: DevSetti
     ["llm-slow", () => llm("configure", { latencyMs: 20_000 })],
     ["llm-fails", () => llm("configure", { failNext: 3 })],
     ["llm-normal", () => llm("configure", { latencyMs: 0, failNext: 0 })],
-    ["cap-reached", () => setCallsToday(dailyCap)],
+    ["cap-reached", () => simulateCalls(dailyCap)],
     [
       "restart",
       async () => {
         await source("reset");
         if (settings.mockLlmUrl !== null) await llm("reset");
-        // Back to the calls that were really made, so that the daily cap stays true.
-        const today = new Date(`${utcDay(new Date())}T00:00:00Z`);
-        await setCallsToday(await db.$count(llmCalls, gte(llmCalls.finishedAt, today)));
+        await simulateCalls(0);
         await db.update(llmState).set({ blockedUntil: null, failuresInARow: 0, lastError: null });
       },
     ],

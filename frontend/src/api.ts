@@ -93,11 +93,13 @@ export async function removeCompetitor(id: string): Promise<void> {
 }
 
 export async function checkNow(ids: string[]): Promise<void> {
-  await request("/api/checks", {
+  const response = await request("/api/checks", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ ids }),
   });
+  const { accepted } = (await response.json()) as { accepted: string[] };
+  if (accepted.length === 0) throw new Error("This competitor is no longer tracked.");
 }
 
 export async function loadStatus(): Promise<Status> {
