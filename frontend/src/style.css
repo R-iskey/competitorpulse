@@ -1,0 +1,119 @@
+body {
+  max-width: 720px;
+  margin: 40px auto;
+  padding: 0 20px;
+  font-family: system-ui, sans-serif;
+  line-height: 1.4;
+  color: #111;
+  background: #fff;
+}
+h1 {
+  font-size: 20px;
+}
+h2,
+.snapshot,
+.competitors a {
+  overflow-wrap: anywhere;
+}
+.row {
+  display: flex;
+  gap: 8px;
+}
+input:not([type="checkbox"]) {
+  flex: 1;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  font: inherit;
+}
+button,
+.button {
+  padding: 6px 14px;
+  border: 1px solid #767676;
+  border-radius: 3px;
+  background: #efefef;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.competitors {
+  padding: 0;
+  list-style: none;
+}
+.competitors li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid #ddd;
+}
+.badge {
+  margin-left: 8px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: #fff1c2;
+  font-size: 13px;
+}
+.muted {
+  color: #666;
+  font-size: 14px;
+}
+.warning,
+[role="alert"] {
+  color: #a11;
+}
+.snapshot {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #ddd;
+  border-radius: 3px;
+}
+.snapshot.changed {
+  border-left: 4px solid #d29b00;
+}
+.snapshot p {
+  margin: 8px 0 0;
+}
+.changes {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+.competitor {
+  flex: 1;
+}
+.simulator {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px dashed #767676;
+}
+.simulator div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rating {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 8px;
+}
+.rating button {
+  padding: 2px 8px;
+}
+.rating button[aria-pressed="true"] {
+  border-color: #111;
+  background: #ffe9a8;
+}
+.table {
+  overflow-x: auto;
+}
+table {
+  border-collapse: collapse;
+}
+th,
+td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #ddd;
+  text-align: left;
+}

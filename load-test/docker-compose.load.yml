@@ -1,0 +1,19 @@
+# A separate system for the load test. It does not touch the data of the normal one.
+name: competitorpulse-load
+
+services:
+  listing-source:
+    environment:
+      FIXTURES_PATH: /fixtures/listings.json
+      SEED: "42"
+    volumes: ["./load-test/.fixtures:/fixtures:ro"]
+    ports: !override ["127.0.0.1:4102:4002"]
+  mock-llm:
+    ports: !override ["127.0.0.1:4101:4001"]
+  api:
+    ports: !override ["127.0.0.1:3100:3000"]
+    environment: &settings
+      POLL_INTERVAL_SECONDS: ${LOAD_INTERVAL_SECONDS:-900}
+      SOURCE_REQUESTS_PER_SECOND: "4.5"
+  worker:
+    environment: *settings
