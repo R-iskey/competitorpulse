@@ -1,0 +1,39 @@
+name: Load test
+
+# Takes about 80 minutes, so it runs only when someone starts it.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  load-test:
+    name: 6,000 competitors for 75 minutes
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    env:
+      COMPOSE_FILE: docker-compose.yml:load-test/docker-compose.load.yml
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node load-test/generate-fixtures.mjs
+      - run: docker compose up -d --build
+      - name: Run the load test
+        run: |
+          set -o pipefail
+          node load-test/run.mjs | tee result.txt
+      - name: Show the result
+        if: always()
+        run: |
+          {
+            echo '```'
+            grep -E '^(PASS|FAIL)|requests in' result.txt || echo 'The test did not finish.'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Show problems of the worker
+        if: always()
+        run: |
+          docker compose ps -a
+          docker compose logs worker | grep '"level":50' | tail -20 || true
