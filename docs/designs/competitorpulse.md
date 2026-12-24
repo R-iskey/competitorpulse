@@ -225,7 +225,7 @@ Queue name: `polls`. A job contains only the internal competitor id, so a new ap
 
 **Dispatcher**, every 2 seconds:
 
-1. Select the first 50 competitors that are tracked, due and not being polled now. The order is manual checks, first polls, retries, scheduled polls, and most overdue first within each group. When scheduled polls are due, first polls and retries take at most half of the places.
+1. Select the first 50 competitors that are tracked, due and not being polled now. The order is manual checks, retries, first polls, scheduled polls, and most overdue first within each group. Retries go before first polls, because after a bulk add they would otherwise wait up to half an hour. When scheduled polls are due, first polls and retries take at most half of the places.
 2. Add them to the queue with the id `poll-<id>`. Manual checks get priority 1. All others get priority 2 and run in the order they were added, so the half share also holds inside the queue. If a manual check is already queued with priority 2, the API or the dispatcher raises it.
 
 BullMQ ignores a job whose id is already in the queue, so nothing has to record in PostgreSQL what is queued. The rule is: a competitor that is due and not being polled belongs in the queue. At the normal rate, about 11 seconds of work is waiting.

@@ -1,4 +1,4 @@
-import { and, asc, inArray, isNull, lt, lte, or } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, lte, or } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { competitors, type PollReason } from "../db/schema.js";
 import type { DuePoll } from "./queue.js";
@@ -11,16 +11,19 @@ export function batchSize(requestsPerSecond: number, dispatchEveryMs: number): n
 }
 
 /**
- * Selects the next polls: manual checks, then first polls and retries together with scheduled polls.
+ * Selects the next polls: manual checks, then retries and first polls together with scheduled polls.
  * When there is enough scheduled work, first polls and retries take at most half of the remaining places.
  */
 export async function selectDuePolls(db: Database, now: Date, size = MIN_BATCH_SIZE): Promise<DuePoll[]> {
-  const [manual, urgent, scheduled] = await Promise.all([
-    due(db, ["manual"], now, size),
-    due(db, ["first", "retry"], now, size),
-    due(db, ["scheduled"], now, size),
+  const [manual, retry, first, scheduled] = await Promise.all([
+    due(db, "manual", now, size),
+    due(db, "retry", now, size),
+    due(db, "first", now, size),
+    due(db, "scheduled", now, size),
   ]);
   const places = size - manual.length;
+  // Retries are few and due soon. After a bulk add, they would otherwise wait behind every new competitor.
+  const urgent = [...retry, ...first];
   const urgentPlaces = Math.max(Math.ceil(places / 2), places - scheduled.length);
   const chosenUrgent = urgent.slice(0, urgentPlaces);
   const chosenScheduled = scheduled.slice(0, places - chosenUrgent.length);
@@ -31,14 +34,14 @@ export async function selectDuePolls(db: Database, now: Date, size = MIN_BATCH_S
 }
 
 /** Most overdue first. Competitors that are being polled now are left out. */
-async function due(db: Database, reasons: PollReason[], now: Date, limit: number): Promise<number[]> {
+async function due(db: Database, reason: PollReason, now: Date, limit: number): Promise<number[]> {
   const rows = await db
     .select({ id: competitors.id })
     .from(competitors)
     .where(
       and(
         isNull(competitors.removedAt),
-        inArray(competitors.nextPollReason, reasons),
+        eq(competitors.nextPollReason, reason),
         lte(competitors.nextPollAt, now),
         or(isNull(competitors.attemptExpiresAt), lt(competitors.attemptExpiresAt, now)),
       ),

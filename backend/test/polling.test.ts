@@ -142,6 +142,16 @@ describe("polling", () => {
     await until(async () => (await pollsOf(id)).length === 1);
   });
 
+  test("a retry does not wait behind many new competitors", async () => {
+    const past = (seconds: number) => new Date(Date.now() - seconds * 1000);
+    for (let index = 0; index < 20; index += 1) {
+      await addCompetitor(database.db, `new-${index}`, { nextPollAt: past(600) });
+    }
+    const retry = await addCompetitor(database.db, "retry", { nextPollAt: past(1), nextPollReason: "retry" });
+    const [next] = await selectDuePolls(database.db, new Date(), 10);
+    expect(next?.competitorId).toBe(retry.id);
+  });
+
   test("many new competitors do not displace the ones that are already due", async () => {
     const scheduled = { nextPollReason: "scheduled" as const };
     const announce = createAnnouncer(queue, log);
